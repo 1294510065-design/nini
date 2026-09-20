@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title></title>
+    
+    <!-- 字体样式表 - 使用 link 而不是 @import 以提高加载性能 -->
+    <link rel="stylesheet" href="/data/font/Blueaka/Blueaka.css" />
+    
+    <!-- 缓存控制 -->
+    <meta http-equiv="Cache-Control" content="public, max-age=31536000" />
+    <script type="module" crossorigin src="/assets/index-8d4US0Qu.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CLtSbihk.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

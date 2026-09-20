@@ -1,0 +1,31 @@
+# ===== 运行时产物 =====
+__pycache__/
+*.pyc
+*.pyo
+*.log
+
+# ===== 大体积内容数据 =====
+data/
+history/
+
+# ===== 备份 / 临时 =====
+_backup_*/
+_backup*
+*.bak
+*.bak_*
+*.bak-*
+*.bak.*
+*.pre_*
+
+# ===== 测试截图 =====
+_shot_*.png
+_test_*.png
+_verify_s7.png
+
+# ===== 虚拟环境 / IDE =====
+venv/
+.venv/
+.workbuddy/
+.codebuddy/
+.idea/
+.vscode/

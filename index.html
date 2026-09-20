@@ -1,0 +1,1491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>妮妮绘图 - NovelAI 个人专业绘画创作端</title>
+  
+  <!-- UI Fonts & Icons -->
+  <link rel="stylesheet" href="./data/font/Blueaka/Blueaka.css">
+  <!-- CSS Stylesheet -->
+  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./assets/css/all.min.css">
+  
+  <!-- Vue 3 Offline Global Library -->
+  <script src="./assets/js/vue.global.js"></script>
+  <!-- JSZip：生成历史批量打包导出（本地引入，不依赖外网） -->
+  <script src="./assets/js/jszip.min.js"></script>
+</head>
+<body>
+  <div id="app" v-cloak>
+    <!-- 登录界面 -->
+    <div v-if="!isLoggedIn" class="login-wrap-outer" id="loginWrap" :style="{ backgroundImage: 'url(' + loginBgUrl + ')' }">
+      <!-- 左上角品牌标识 -->
+      <div class="brand-logo">
+        <span class="logo-text">Nini绘图</span>
+      </div>
+
+      <div class="login-wrap-inner">
+        <!-- 左侧：随机背景图（60%） -->
+        <div class="login-bg">
+          <img id="bgImage" :src="loginBgUrl" alt="">
+        </div>
+
+        <!-- 右侧：登录表单（居中） -->
+        <div class="login-form-wrap">
+          <div class="login-card">
+            <div class="brand">
+              <h1 id="loginTitle">{{ siteConfig.loginTitle || '哼，你终于回来啦！' }}</h1>
+              <p id="loginSubtitle">{{ siteConfig.loginSubtitle || '才、才不是一直在等你呢！快登录啦！(。-`ω´-)' }}</p>
+            </div>
+
+            <div v-if="loginError" class="msg-box error">
+              <i class="fa-solid fa-triangle-exclamation"></i> {{ loginError }}
+            </div>
+            <div v-if="isVerifying" class="msg-box loading">
+              <i class="fa-solid fa-spinner fa-spin"></i> 正在验证密钥...
+            </div>
+
+            <div class="form-group-custom">
+              <label>API 密钥</label>
+              <input 
+                type="text" 
+                id="keyInput" 
+                v-model="loginKey" 
+                placeholder="BBQ / PST / 中转 Key..." 
+                autocomplete="off" 
+                spellcheck="false"
+                @keydown.enter="performLogin"
+              >
+            </div>
+
+            <label class="remember-row-custom">
+              <input type="checkbox" id="rememberKey" v-model="rememberKey">
+              <span>记住密钥，下次自动登录</span>
+            </label>
+
+            <button class="btn-custom" :disabled="isVerifying" @click="performLogin">
+              <span>登录</span>
+            </button>
+
+            <!-- 🎁 邀请新人及自助发卡商店入口 -->
+            <div class="login-original-banner-custom">
+              <div class="promo-tag-custom">
+                <span>🎁</span>
+                <span>邀请新人好友下单，联系管理员送 <b style="color: #ef4444">绘图 500 额度</b></span>
+              </div>
+              <button class="btn-shop-login-custom" @click="goToShop">
+                <i class="fa-solid fa-cart-shopping"></i> 前往自助发卡商店
+              </button>
+            </div>
+
+            <div class="footer-link-custom" v-if="siteConfig.qqGroupUrl">
+              <a :href="siteConfig.qqGroupUrl" target="_blank">联系管理员</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主界面 -->
+    <div v-else class="app-layout">
+      <!-- 顶部导航栏 -->
+      <header class="app-header">
+        <div class="header-left">
+          <button class="menu-toggle-btn" @click="mobileMenuOpen = !mobileMenuOpen" title="切换菜单">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <div class="header-brand">
+            <div class="brand-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+            <span>妮妮绘图</span>
+          </div>
+        </div>
+        
+        <nav class="header-nav" :class="{ 'mobile-show': mobileMenuOpen }">
+          <a href="#" :class="{ active: currentTab === 'draw' }" @click.prevent="currentTab = 'draw'; mobileMenuOpen = false">
+            <i class="fa-solid fa-paint-brush"></i> <span>Novel AI</span>
+          </a>
+          <a href="#" :class="{ active: currentTab === 'banana' }" @click.prevent="currentTab = 'banana'; mobileMenuOpen = false">
+            <i class="fa-solid fa-cube"></i> <span>Banana</span>
+          </a>
+          <a href="#" :class="{ active: currentTab === 'artists' }" @click.prevent="currentTab = 'artists'; mobileMenuOpen = false">
+            <i class="fa-solid fa-palette"></i> <span>画师库</span>
+          </a>
+          <a href="#" :class="{ active: currentTab === 'characters' }" @click.prevent="currentTab = 'characters'; mobileMenuOpen = false">
+            <i class="fa-solid fa-users-line"></i> <span>角色提示词</span>
+          </a>
+          <a href="#" :class="{ active: currentTab === 'metadata' }" @click.prevent="currentTab = 'metadata'; mobileMenuOpen = false">
+            <i class="fa-solid fa-magnifying-glass-chart"></i> <span>元数据解析</span>
+          </a>
+          <a href="#" :class="{ active: currentTab === 'history' }" @click.prevent="currentTab = 'history'; mobileMenuOpen = false">
+            <i class="fa-solid fa-history"></i> <span>生成历史</span>
+          </a>
+        </nav>
+        
+        <!-- 用户信息与登出 -->
+        <div class="header-right">
+          <!-- 暗黑模式切换 -->
+          <button class="theme-toggle-btn" @click="toggleDarkMode" :title="darkMode ? '切换到浅色模式' : '切换到暗黑模式'">
+            <i v-if="!darkMode" class="fa-solid fa-moon"></i>
+            <i v-else class="fa-solid fa-sun"></i>
+          </button>
+          <div class="header-user">
+            <div class="user-avatar">
+              <i class="fa-solid fa-user-astronaut"></i>
+            </div>
+            <div class="user-details">
+              <div class="user-name">探索者</div>
+              <div class="user-points"><i class="fa-solid fa-database"></i> 余额: {{ pointsDisplay }}</div>
+            </div>
+            <div class="user-actions">
+
+              <button @click="logout" class="btn-action-logout" title="退出登录">
+                <i class="fa-solid fa-right-from-bracket"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- 主工作区 -->
+      <main class="work-area">
+        <!-- AI绘图界面 -->
+        <div v-show="currentTab === 'draw'" class="tab-content draw-tab-layout">
+          <!-- 左侧：参数控制面板 -->
+          <section class="control-panel">
+            <div class="panel-section">
+              <div class="panel-section-body">
+                <!-- 提示词选项卡 -->
+                <div class="pro-type">
+                  <button :class="{ active: activePromptTab === 'artist' }" @click="activePromptTab = 'artist'">画师</button>
+                  <button :class="{ active: activePromptTab === 'prompt' }" @click="activePromptTab = 'prompt'">提示词</button>
+                  <button :class="{ active: activePromptTab === 'negative' }" @click="activePromptTab = 'negative'">负面</button>
+                </div>
+
+                <!-- 画师提示词 -->
+                <div v-show="activePromptTab === 'artist'"
+                     class="textarea-container"
+                     :class="{ 'prompt-drop-active': imageIntent.dropActive }"
+                     @dragover.prevent="onImageDragOver"
+                     @dragleave="onImageDragLeave"
+                     @drop.prevent="onImageDrop">
+                  <textarea 
+                    v-model="drawParams.artist" 
+                    placeholder="在此输入画师特征，可与主提示词独立分离控制（例如: estetic, artist:xxx）"
+                    rows="5"
+                  ></textarea>
+                  <div class="textarea-actions">
+                    <button class="btn btn-text btn-sm" @click="autoQualityTags = !autoQualityTags" :class="{ 'text-danger': autoQualityTags }" title="生图时在底层强制注入顶级质量词">
+                      <i class="fa-solid" :class="autoQualityTags ? 'fa-circle-check' : 'fa-circle'"></i> 质量预设
+                    </button>
+                    <button type="button" class="btn btn-text btn-sm" @click.stop.prevent="uiState.showStyleModal = true" style="color: var(--text-main); font-weight: 500;">
+                      <i class="fa-solid fa-wand-magic-sparkles"></i> 风格预设
+                    </button>
+                    <button class="btn btn-text btn-sm" @click="randomStylePresetToArtist" title="随机抽取一个画风预设">
+                      <i class="fa-solid fa-shuffle"></i> 随机
+                    </button>
+                    <button class="btn btn-text btn-sm text-danger" @click="drawParams.artist = ''">
+                      <i class="fa-solid fa-trash-can"></i> 清空
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 正向提示词 (带语法高亮) -->
+                <div v-show="activePromptTab === 'prompt'"
+                     class="textarea-container"
+                     :class="{ 'prompt-drop-active': imageIntent.dropActive }"
+                     @dragover.prevent="onImageDragOver"
+                     @dragleave="onImageDragLeave"
+                     @drop.prevent="onImageDrop">
+                  <textarea 
+                    v-model="drawParams.prompt" 
+                    placeholder="输入英文正向提示词，推荐用逗号分隔属性（例如: 1girl, masterpiece, very aesthetic...）"
+                    rows="5"
+                    spellcheck="false"
+                  ></textarea>
+                  <div class="textarea-actions">
+                    <button class="btn btn-text btn-sm" @click="translatePrompt" :disabled="translating">
+                      <span v-if="translating"><i class="fa-solid fa-spinner fa-spin"></i> 翻译中</span>
+                      <span v-else><i class="fa-solid fa-language"></i> 翻译提示词</span>
+                    </button>
+                    <button class="btn btn-text btn-sm" @click="organizePrompt" title="去重整理提示词">
+                      <i class="fa-solid fa-broom"></i> 整理
+                    </button>
+                    <button class="btn btn-text btn-sm" @click="randomPrompt" title="随机提示词">
+                      <i class="fa-solid fa-shuffle"></i> 随机
+                    </button>
+                    <button class="btn btn-text btn-sm text-danger" @click="drawParams.prompt = ''">
+                      <i class="fa-solid fa-trash-can"></i> 清空
+                    </button>
+                  </div>
+                </div>
+                <p class="prompt-drop-hint">
+                  <i class="fa-solid fa-image"></i> 把图片<b>拖进上面的提示词框</b>，或直接 <b>Ctrl+V</b> 粘贴 → 弹出图生图 / 氛围转移 / 导入原图参数
+                </p>
+
+                <!-- 负面提示词 -->
+                <div v-show="activePromptTab === 'negative'"
+                     @dragover.prevent="onImageDragOver"
+                     @dragleave="onImageDragLeave"
+                     @drop.prevent="onImageDrop">
+                  <div class="textarea-container" :class="{ 'prompt-drop-active': imageIntent.dropActive }">
+                    <textarea 
+                      v-model="drawParams.negativePrompt" 
+                      placeholder="输入英文负面提示词，排除不想生成的特征..."
+                      rows="5"
+                    ></textarea>
+                    <div class="textarea-actions">
+                      <select v-model="selectedNegativePreset" @change="applyNegativePreset" class="btn btn-text btn-sm" style="appearance: none; outline: none; cursor: pointer; color: var(--text-main); font-weight: 500;">
+                        <option value="" disabled hidden>✨ 负面预设</option>
+                        <option v-for="np in negativePresets" :key="np.title" :value="np.content">{{ np.title }}</option>
+                      </select>
+                      <button class="btn btn-text btn-sm text-danger" @click="drawParams.negativePrompt = ''">
+                        <i class="fa-solid fa-trash-can"></i> 清空
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 折叠栏：基础生图参数 -->
+            <div class="collapsible-card" :class="{ expanded: uiState.basicParamsExpanded }">
+              <div class="collapsible-header" @click="uiState.basicParamsExpanded = !uiState.basicParamsExpanded">
+                <h4><i class="fa-solid fa-sliders"></i> 基础参数设定</h4>
+                <i class="fa-solid fa-chevron-down fold-arrow"></i>
+              </div>
+              <div class="collapsible-content">
+                <!-- 生图模型（单价一律由后端计价表透传，改价自动跟随） -->
+                <div class="form-group">
+                  <label class="model-label-row">
+                    <span>生成模型</span>
+                    <span class="model-cost-badge" :class="{ 'is-v5': currentModelOption.isV5 }">
+                      <i class="fa-solid fa-database"></i> {{ currentModelOption.price }} 点 / 张
+                    </span>
+                  </label>
+                  <select id="modelSelect" v-model="drawParams.model">
+                    <option v-for="opt in modelOptions" :key="opt.value" :value="opt.value">{{ opt.text }}</option>
+                  </select>
+                  <p class="model-cost-hint">
+                    单价为常规图档（≤1024×1024 且 ≤28 步）；大图 / 超大图与参考类功能另计，最终以底部按钮上的「消耗」为准。
+                  </p>
+                </div>
+
+                <!-- 尺寸设置 -->
+                <div class="form-group">
+                  <label>图片尺寸</label>
+                  <div class="size-select-row">
+                    <div class="custom-select-wrapper" @mouseleave="uiState.sizeDropdownOpen = false">
+                      <div class="custom-select-trigger" @click="uiState.sizeDropdownOpen = !uiState.sizeDropdownOpen">
+                        <span>{{ resolutionPresets.flatMap(g => g.options).find(o => o.w + 'x' + o.h === sizePreset)?.name || sizePreset }}</span>
+                        <i class="fa-solid fa-chevron-down"></i>
+                      </div>
+                      <div class="custom-select-menu" v-show="uiState.sizeDropdownOpen">
+                        <template v-for="group in resolutionPresets" :key="group.groupName">
+                          <div class="custom-optgroup-label">{{ group.groupName }}</div>
+                          <div v-for="res in group.options" :key="res.name" 
+                               class="custom-option" 
+                               :class="{ active: sizePreset === res.w + 'x' + res.h }"
+                               @click.stop="sizePreset = res.w + 'x' + res.h; onSizePresetChange(); uiState.sizeDropdownOpen = false;">
+                            <span>{{ res.name }}</span>
+                            <span class="custom-option-cost">{{ res.cost }} 点</span>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                    <button class="btn-custom-size" :class="{ active: customSize }" @click="customSize = !customSize">
+                      自定义尺寸
+                    </button>
+                  </div>
+                  <div v-if="customSize" class="custom-size-inputs">
+                    <input type="number" v-model.number="drawParams.width" min="64" max="1920" step="64" class="size-input" placeholder="宽">
+                    <span class="size-x">×</span>
+                    <input type="number" v-model.number="drawParams.height" min="64" max="1920" step="64" class="size-input" placeholder="高">
+                  </div>
+                </div>
+
+                <!-- 步数、CFG与CFG Rescale (上下解耦、呼吸感排版) -->
+                <div class="form-group" style="margin-bottom: 16px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                    <label style="margin: 0; font-size: 13px; color: var(--text-main); font-weight: 500;">生成步数<i class="fa-regular fa-circle-question info-tooltip" data-tooltip="决定画面生成的精细程度。步数越高细节越丰富，但也需要更长的生成时间。通常推荐保持在 28 步即可。"></i></label>
+                    <span style="color: var(--text-main); font-weight: 600; font-size: 13px; min-width: 32px; text-align: right;">{{ drawParams.steps }}</span>
+                  </div>
+                  <input type="range" v-model.number="drawParams.steps" min="1" max="50" step="1" style="width: 100%; margin: 0; display: block;">
+                </div>
+                <div class="form-group" style="margin-bottom: 16px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                    <label style="margin: 0; font-size: 13px; color: var(--text-main); font-weight: 500;">提示词引导<i class="fa-regular fa-circle-question info-tooltip" data-tooltip="控制 AI 对提示词的服从程度。数值越低画面越自由、更有创意；数值越高则越严格贴近文字描述。通常推荐 5.0。"></i></label>
+                    <span style="color: var(--text-main); font-weight: 600; font-size: 13px; min-width: 32px; text-align: right;">{{ drawParams.scale }}</span>
+                  </div>
+                  <input type="range" v-model.number="drawParams.scale" min="1.0" max="15.0" step="0.5" style="width: 100%; margin: 0; display: block;">
+                </div>
+                <div class="form-group" style="margin-bottom: 16px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                    <label style="margin: 0; font-size: 13px; color: var(--text-main); font-weight: 500;">缩放引导<i class="fa-regular fa-circle-question info-tooltip" data-tooltip="在较高的提示词引导下，用于防止画面色彩失真或过曝的修正系数。通常保持 0 即可。"></i></label>
+                    <span style="color: var(--text-main); font-weight: 600; font-size: 13px; min-width: 32px; text-align: right;">{{ drawParams.cfg_rescale }}</span>
+                  </div>
+                  <input type="range" v-model.number="drawParams.cfg_rescale" min="0.0" max="1.0" step="0.05" style="width: 100%; margin: 0; display: block;">
+                </div>
+
+                <!-- 采样器与噪声表 -->
+                <div class="form-row">
+                  <div class="form-group col-6">
+                    <label>采样方法<i class="fa-regular fa-circle-question info-tooltip" data-tooltip="AI 生成图像的底层算法。推荐使用 Euler 算法，能达到绝佳的出图效果和速度平衡。"></i></label>
+                    <select v-model="drawParams.sampler">
+                      <option value="k_euler_ancestral">Euler Ancestral</option>
+                      <option value="k_euler">Euler</option>
+                      <option value="k_dpmpp_2s_ancestral">DPM++ 2S Ancestral</option>
+                      <option value="k_dpmpp_2m_sde">DPM++ 2M SDE</option>
+                      <option value="k_dpmpp_2m">DPM++ 2M</option>
+                      <option value="k_dpmpp_sde">DPM++ SDE</option>
+                    </select>
+                  </div>
+                  <div class="form-group col-6">
+                    <label>噪声计划<i class="fa-regular fa-circle-question info-tooltip" data-tooltip="控制生成过程中添加或去除噪声的节奏曲线。通常保持默认即可。"></i></label>
+                    <select v-model="drawParams.noiseSchedule">
+                      <option value="karras">Karras</option>
+                      <option value="exponential">Exponential</option>
+                      <option value="polyexponential">Polyexponential</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- 种子与多样性设置 -->
+                <div class="form-group">
+                  <label>种子<i class="fa-regular fa-circle-question info-tooltip" data-tooltip="生成图像的初始随机值。使用相同的提示词、参数和种子，可以生成完全一模一样的图像。留空则代表每次随机盲盒。"></i></label>
+                  <div style="display: flex; align-items: stretch; gap: 8px;">
+                    <div class="seed-input-wrapper" style="flex-grow: 1;">
+                      <input type="number" v-model.number="drawParams.seed" placeholder="留空随机">
+                      <button class="btn btn-secondary btn-sm btn-dice" @click="drawParams.seed = Math.floor(Math.random() * 4294967295)" title="随机生成一个种子">
+                        <i class="fa-solid fa-dice"></i>
+                      </button>
+                    </div>
+                    <button class="btn btn-secondary btn-sm" 
+                            :class="{ active: drawParams.varietyPlus }" 
+                            @click="drawParams.varietyPlus = !drawParams.varietyPlus" 
+                            style="flex-shrink: 0; padding: 0 12px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-color); display: flex; align-items: center; gap: 4px; transition: all 0.2s; outline: none; cursor: pointer;"
+                            :style="drawParams.varietyPlus ? 'background: var(--text-main); color: var(--bg-card); border-color: var(--text-main); font-weight: 600;' : 'background: var(--bg-input); color: var(--text-main); font-weight: 500;'">
+                      Variety+<i class="fa-regular fa-circle-question info-tooltip expand-left" data-tooltip="增强同一提示词下每次生成图像的多样性，让每次出图都具有更多不同的构图、创意尝试和随机惊喜。" :style="drawParams.varietyPlus ? 'color: var(--bg-card);' : ''" style="margin-left: 2px;"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 折叠栏：图生图 (Image-to-Image) -->
+            <div class="collapsible-card" :class="{ expanded: uiState.img2imgExpanded }">
+              <div class="collapsible-header" @click="uiState.img2imgExpanded = !uiState.img2imgExpanded">
+                <h4><i class="fa-solid fa-copy"></i> 图生图 (Image to Image)<i class="fa-regular fa-circle-question info-tooltip" @click.stop :data-tooltip="tips.img2img"></i></h4>
+                <i class="fa-solid fa-chevron-down fold-arrow"></i>
+              </div>
+              <div class="collapsible-content">
+                <div class="reference-item-block">
+                  <div class="ref-card-header">
+                    <i class="fa-regular fa-image"></i> 底图上传
+                  </div>
+                  <div class="ref-upload-area" v-if="!drawParams.img2imgImage" @click="triggerUpload('img2imgUpload')">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <span>拖入或点击此处上传底图，进行二次重绘</span>
+                    <input type="file" id="img2imgUpload" @change="handleImageUpload($event, 'img2imgImage')" accept="image/*" class="d-none">
+                  </div>
+                  
+                  <div class="ref-preview-area" v-else>
+                    <div class="ref-preview-img-wrapper">
+                      <img :src="drawParams.img2imgImage" alt="Img2Img Preview">
+                      <button class="btn-clear-ref-overlay" @click.stop="clearReferenceImage('img2imgImage')">
+                        <i class="fa-solid fa-xmark"></i>
+                      </button>
+                    </div>
+                    <div class="ref-sliders">
+                      <div class="slider-item">
+                        <label>重绘幅度 (Strength): {{ drawParams.img2imgStrength }}</label>
+                        <input type="range" v-model.number="drawParams.img2imgStrength" min="0.05" max="0.95" step="0.05">
+                      </div>
+                      <div class="slider-item">
+                        <label>附加噪声 (Noise): {{ drawParams.img2imgNoise }}</label>
+                        <input type="range" v-model.number="drawParams.img2imgNoise" min="0.0" max="0.99" step="0.05">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 折叠栏：氛围转移 (Vibe Transfer) -->
+            <div class="collapsible-card" :class="{ expanded: uiState.vibeExpanded }">
+              <div class="collapsible-header" @click="uiState.vibeExpanded = !uiState.vibeExpanded">
+                <h4><i class="fa-solid fa-palette"></i> 氛围转移 (Vibe Transfer)<span v-if="isV5" style="font-size: 10px; padding: 2px 8px; background-color: #fee2e2; color: #dc2626; border-radius: 10px; font-weight: 600; margin-left: 6px; vertical-align: middle;">官方暂未开通</span><i class="fa-regular fa-circle-question info-tooltip" @click.stop :data-tooltip="tips.vibe"></i></h4>
+                <i class="fa-solid fa-chevron-down fold-arrow"></i>
+              </div>
+              <div v-if="isV5" class="collapsible-content">
+                <div style="padding: 14px 16px; background: #fff7f7; border: 1px dashed #fecaca; border-radius: 12px; font-size: 13px; color: #9b1c1c; line-height: 1.8;">
+                  <i class="fa-solid fa-circle-exclamation"></i> 当前模型 <strong>Nai 5</strong> 暂未开通<b>氛围转移</b>功能（官方 V5 暂未提供）。<br>
+                  请切换至 <b>Nai 4.5</b> 或以下模型使用，或去掉参考图直接生成。
+                </div>
+              </div>
+              <div v-else class="collapsible-content">
+                <!-- 顶部说明 + 添加 -->
+                <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+                  <button @click="addVibeRef" style="flex: 1; height: 40px; background: #202b38; border: none; border-radius: 12px; color: #ffffff; font-weight: 600; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                    <i class="fa-solid fa-plus"></i> 添加参考图 ({{ drawParams.vibeRefs.length }}/6)
+                  </button>
+                  <button v-if="drawParams.vibeRefs.length > 0" @click="clearAllVibeRefs" style="flex: 1; height: 40px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; color: var(--text-main); font-weight: 600; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                    <i class="fa-solid fa-trash-can"></i> 清空全部
+                  </button>
+                </div>
+
+                <!-- 循环渲染多张卡片 -->
+                <div v-for="(vibe, index) in drawParams.vibeRefs" :key="index" style="margin-bottom: 16px; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; background: #ffffff;">
+                  <div style="background: #ffffff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f3f4f6;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                      <span style="font-size: 14px; font-weight: 600; color: #111827;">图片 {{ index + 1 }}</span>
+                      <span v-if="vibe.image && vibe.extracted" style="font-size: 10px; padding: 2px 6px; background-color: #dcfce7; color: #16a34a; border-radius: 4px; font-weight: 600;" title="已提取/已导入特征，出图免编码费"><i class="fa-solid fa-circle-check"></i> 已提取 (+1点)</span>
+                      <span v-else-if="vibe.image && !vibe.cacheHit" style="font-size: 10px; padding: 2px 6px; background-color: #fee2e2; color: #dc2626; border-radius: 4px; font-weight: 600;" title="未提取特征，出图时自动提取"><i class="fa-solid fa-cloud-arrow-up"></i> 未提取 (+5点)</span>
+                      <span v-else-if="vibe.image && vibe.cacheHit" style="font-size: 10px; padding: 2px 6px; background-color: #fef3c7; color: #d97706; border-radius: 4px; font-weight: 600;" title="此图已在服务器缓存"><i class="fa-solid fa-bolt"></i> 已缓存 (+1点)</span>
+                      <label class="switch-ios switch-sm">
+                        <input type="checkbox" v-model="vibe.enabled">
+                        <span class="slider-ios round"></span>
+                      </label>
+                      <i class="fa-regular fa-trash-can hover-icon-red" style="color: #9ca3af; cursor: pointer;" @click="removeVibeRef(index)" title="删除此参考图"></i>
+                    </div>
+                  </div>
+                  
+                  <div style="padding: 14px 16px; display: flex; gap: 16px; align-items: flex-start;">
+                    <!-- 左侧缩略图/上传 -->
+                    <div style="width: 80px; height: 80px; flex-shrink: 0; background: #f3f4f6; border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; cursor: pointer; border: 1px solid #e5e7eb;" @click="triggerVibeUpload(index)" title="上传图片 或 拖入 .naiv4vibe 文件">
+                      <img v-if="vibe.image" :src="vibe.image" style="width: 100%; height: 100%; object-fit: cover;">
+                      <i v-else class="fa-solid fa-plus" style="color: #9ca3af; font-size: 20px;"></i>
+                      <input type="file" :id="'vibeUpload_' + index" @change="handleVibeUpload($event, index)" accept="image/*,.naiv4vibe,.vb,.json" style="display: none;">
+                    </div>
+                    
+                    <!-- 右侧操作 + 滑块 -->
+                    <div style="flex: 1; display: flex; flex-direction: column; gap: 12px;">
+                      <!-- 提取/导出 操作行 -->
+                      <div v-if="!vibe.extracted" style="display: flex; gap: 8px;">
+                        <button @click="extractVibe(index)" :disabled="vibe.extracting || !vibe.image" style="flex: 1; height: 34px; background: #202b38; border: none; border-radius: 8px; color: #ffffff; font-weight: 600; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;" :style="(!vibe.image || vibe.extracting) ? 'opacity: 0.6; cursor: not-allowed;' : ''">
+                          <i v-if="vibe.extracting" class="fa-solid fa-spinner fa-spin"></i>
+                          <i v-else class="fa-solid fa-wand-magic-sparkles"></i>
+                          {{ vibe.extracting ? '提取中...' : '提取特征 (+5点)' }}
+                        </button>
+                      </div>
+                      <div v-else style="display: flex; gap: 8px;">
+                        <button @click="exportVibe(index)" style="flex: 1; height: 34px; background: #202b38; border: none; border-radius: 8px; color: #ffffff; font-weight: 600; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                          <i class="fa-solid fa-file-export"></i> 导出 VB 文件
+                        </button>
+                        <button @click="extractVibe(index)" style="flex: 0 0 auto; height: 34px; padding: 0 12px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-weight: 600; font-size: 12px; cursor: pointer;" title="按当前信息提取度重新提取">
+                          <i class="fa-solid fa-rotate"></i> 重新提取
+                        </button>
+                      </div>
+                      
+                      <div style="display: flex; flex-direction: column;">
+                        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: #4b5563; margin-bottom: 4px;">
+                          <span>参考强度</span>
+                          <span style="color: var(--text-main);">{{ Number(vibe.strength || 0).toFixed(2) }}</span>
+                        </div>
+                        <input type="range" v-model.number="vibe.strength" min="0.0" max="1.0" step="0.01" style="width: 100%;">
+                      </div>
+                      
+                      <div style="display: flex; flex-direction: column;">
+                        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: #4b5563; margin-bottom: 4px;">
+                          <span>信息提取度</span>
+                          <span style="color: var(--text-main);">{{ Number(vibe.extraction || 0).toFixed(2) }}</span>
+                        </div>
+                        <input type="range" v-model.number="vibe.extraction" min="0.0" max="1.0" step="0.01" style="width: 100%;">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 底部提示 -->
+                <div style="font-size: 11px; color: #9ca3af; line-height: 1.7; padding: 4px 2px 0;">
+                  <i class="fa-solid fa-circle-info"></i> 点击图片上传参考图，或将 <b>.naiv4vibe</b> 文件拖到图片位置直接导入（免编码费）；提取后可导出 VB 文件保存/分享。
+                </div>
+              </div>
+            </div>
+
+            <!-- 折叠栏：多角色控制 (Character Reference) -->
+            <div class="collapsible-card" :class="{ expanded: uiState.charExpanded }">
+              <div class="collapsible-header" @click="uiState.charExpanded = !uiState.charExpanded">
+                <h4><i class="fa-solid fa-user-astronaut"></i> 多角色控制 (Character Reference)<i class="fa-regular fa-circle-question info-tooltip" @click.stop :data-tooltip="tips.multi_char"></i></h4>
+                <i class="fa-solid fa-chevron-down fold-arrow"></i>
+              </div>
+              <div class="collapsible-content">
+                <div class="reference-item-block" v-for="(char, index) in drawParams.characterRefs" :key="index">
+                  <div class="ref-card-header" style="justify-content: space-between;">
+                    <div><i class="fa-solid fa-user-astronaut"></i> 角色 {{ String.fromCharCode(65 + index) }}</div>
+                    <button class="btn-clear-ref-overlay" style="position: static; padding: 2px 8px; font-size: 12px; border-radius: 4px; opacity: 0.8; background: var(--bg-body); color: var(--text-main);" @click.stop="removeCharacterRef(index)">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>
+                  </div>
+                  <div class="character-prompt-container" style="padding: 12px 14px 0 14px;">
+                    <label style="font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; display: flex; align-items: center; gap: 4px;"><i class="fa-solid fa-circle-check"></i> 正向特征 (Positive Prompt)</label>
+                    <textarea v-model="char.prompt" class="form-control" rows="2" placeholder="输入正向特征，例如：1girl, red hair..." style="width: 100%; box-sizing: border-box; display: block; font-size: 12px; resize: none; margin-bottom: 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-input); color: var(--text-main); padding: 8px;"></textarea>
+                    
+                    <label style="font-size: 12px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; display: flex; align-items: center; gap: 4px;"><i class="fa-solid fa-circle-xmark"></i> 负向特征 (Negative Prompt)</label>
+                    <textarea v-model="char.negativePrompt" class="form-control" rows="1" placeholder="输入负向特征，例如：ugly, bad anatomy..." style="width: 100%; box-sizing: border-box; display: block; font-size: 12px; resize: none; margin-bottom: 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-input); color: var(--text-main); padding: 8px;"></textarea>
+                  </div>
+                  
+                  <div class="ref-sliders" style="padding: 0 14px 12px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                    <div class="slider-item" style="margin-bottom: 0;">
+                      <label style="font-size: 12px; color: var(--text-dim); display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                        <span><i class="fa-solid fa-arrows-left-right"></i> 水平(X)</span>
+                        <span style="font-variant-numeric: tabular-nums;">{{ Number(char.x || 0).toFixed(2) }}</span>
+                      </label>
+                      <input type="range" v-model.number="char.x" min="0.0" max="1.0" step="0.01">
+                    </div>
+                    <div class="slider-item">
+                      <label style="font-size: 12px; color: var(--text-dim); display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                        <span><i class="fa-solid fa-arrows-up-down"></i> 垂直(Y)</span>
+                        <span style="font-variant-numeric: tabular-nums;">{{ Number(char.y || 0).toFixed(2) }}</span>
+                      </label>
+                      <input type="range" v-model.number="char.y" min="0.0" max="1.0" step="0.01">
+                    </div>
+                  </div>
+                </div>
+                
+                <button class="btn-add-character" v-if="drawParams.characterRefs.length < 6" @click="addCharacterRef" style="width: 100%; padding: 12px; background: transparent; border: 1px dashed var(--border-color); border-radius: 12px; color: var(--text-main); font-weight: 500; cursor: pointer; transition: all 0.2s; margin-bottom: 12px; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                  <i class="fa-solid fa-plus"></i> 添加角色参考
+                </button>
+              </div>
+            </div>
+
+            <!-- 折叠栏：角色参考 (Director Reference) -->
+            <div class="collapsible-card" :class="{ expanded: uiState.preciseExpanded }">
+              <div class="collapsible-header" @click="uiState.preciseExpanded = !uiState.preciseExpanded">
+                <h4><i class="fa-solid fa-bullseye"></i> 角色参考 (Director Reference)<span v-if="isV5" style="font-size: 10px; padding: 2px 8px; background-color: #fee2e2; color: #dc2626; border-radius: 10px; font-weight: 600; margin-left: 6px; vertical-align: middle;">官方暂未开通</span><i class="fa-regular fa-circle-question info-tooltip" @click.stop :data-tooltip="tips.precise"></i></h4>
+                <i class="fa-solid fa-chevron-down fold-arrow"></i>
+              </div>
+              <div v-if="isV5" class="collapsible-content">
+                <div style="padding: 14px 16px; background: #fff7f7; border: 1px dashed #fecaca; border-radius: 12px; font-size: 13px; color: #9b1c1c; line-height: 1.8;">
+                  <i class="fa-solid fa-circle-exclamation"></i> 当前模型 <strong>Nai 5</strong> 暂未开通<b>角色参考</b>功能（官方 V5 暂未提供）。<br>
+                  请切换至 <b>Nai 4.5</b> 或以下模型使用，或去掉参考图直接生成。
+                </div>
+              </div>
+              <div v-else class="collapsible-content">
+                <div v-if="!drawParams.preciseImage" class="ref-upload-area" @click="triggerUpload('preciseImageUpload')" style="margin-bottom: 16px;">
+                  <i class="fa-solid fa-cloud-arrow-up"></i>
+                  <span>拖入或点击此处上传角色参考图片</span>
+                  <input type="file" id="preciseImageUpload" @change="handleImageUpload($event, 'preciseImage')" accept="image/*" class="d-none">
+                </div>
+                
+                <div v-else style="margin-bottom: 16px; border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; background: var(--bg-card);">
+                  <div style="background: var(--bg-card); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color);">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                      <span style="font-size: 14px; font-weight: 600; color: var(--text-main);">角色参考图片</span>
+                    </div>
+                    <div style="display: flex; gap: 12px; align-items: center; font-size: 15px;">
+                      <div style="display: flex; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; background: var(--bg-input);">
+                        <button 
+                          @click="drawParams.preciseType = (drawParams.preciseType === 'Style' ? '角色 & Style' : (drawParams.preciseType === '角色 & Style' ? 'Style' : '角色'))" 
+                          :style="{ background: drawParams.preciseType.includes('角色') ? 'var(--text-main)' : 'transparent', color: drawParams.preciseType.includes('角色') ? 'var(--bg-card)' : 'var(--text-main)', border: 'none', padding: '4px 10px', fontSize: '11px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }">
+                          角色
+                        </button>
+                        <div style="width: 1px; background: var(--border-color);"></div>
+                        <button 
+                          @click="drawParams.preciseType = (drawParams.preciseType === '角色' ? '角色 & Style' : (drawParams.preciseType === '角色 & Style' ? '角色' : 'Style'))" 
+                          :style="{ background: drawParams.preciseType.includes('Style') ? 'var(--text-main)' : 'transparent', color: drawParams.preciseType.includes('Style') ? 'var(--bg-card)' : 'var(--text-main)', border: 'none', padding: '4px 10px', fontSize: '11px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }">
+                          Style
+                        </button>
+                      </div>
+                      <i class="fa-regular fa-trash-can hover-icon-red" style="color: var(--text-muted); cursor: pointer; transition: color 0.2s;" @click="clearReferenceImage('preciseImage')"></i>
+                    </div>
+                  </div>
+                  
+                  <div style="padding: 16px; display: flex; gap: 16px; align-items: center;">
+                    <!-- 左侧缩略图 -->
+                    <div style="width: 80px; height: 80px; flex-shrink: 0; background: var(--bg-input); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; cursor: pointer; border: 1px solid var(--border-color);" @click="triggerUpload('preciseImageUpload')">
+                      <img :src="drawParams.preciseImage" style="width: 100%; height: 100%; object-fit: cover;">
+                      <input type="file" id="preciseImageUpload" @change="handleImageUpload($event, 'preciseImage')" accept="image/*" class="d-none">
+                    </div>
+                    
+                    <!-- 右侧滑块 -->
+                    <div style="flex: 1; display: flex; flex-direction: column; gap: 12px;">
+                      <div style="display: flex; flex-direction: column;">
+                        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-dim); margin-bottom: 4px;">
+                          <span>参考强度</span>
+                          <span style="color: var(--text-main);">{{ drawParams.preciseStrength.toFixed(2) }}</span>
+                        </div>
+                        <input type="range" v-model.number="drawParams.preciseStrength" min="0.0" max="1.0" step="0.05" style="width: 100%;">
+                      </div>
+                      
+                      <div style="display: flex; flex-direction: column;">
+                        <div style="display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-dim); margin-bottom: 4px;">
+                          <span>控制精度 (Fidelity)</span>
+                          <span style="color: var(--text-main);">{{ drawParams.preciseFidelity.toFixed(2) }}</span>
+                        </div>
+                        <input type="range" v-model.number="drawParams.preciseFidelity" min="0.0" max="1.0" step="0.05" style="width: 100%;">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 折叠栏：附加功能 (Extra Parameters) -->
+            <div class="collapsible-card" :class="{ expanded: uiState.extraParamsExpanded }">
+              <div class="collapsible-header" @click="uiState.extraParamsExpanded = !uiState.extraParamsExpanded">
+                <h4><i class="fa-solid fa-circle-plus"></i> 附加功能<i class="fa-regular fa-circle-question info-tooltip" @click.stop data-tooltip="配置批量生成、连续出图以及参数的导入导出功能，大幅提升创作效率。&#xa;&#xa;💰 消耗规则：免费 (不额外扣除点数)"></i></h4>
+                <i class="fa-solid fa-chevron-down fold-arrow"></i>
+              </div>
+              <div class="collapsible-content">
+                <!-- 批量/连续生成 -->
+                <div style="border: 1px solid var(--border-color); border-radius: 12px; padding: 12px 16px; background: var(--bg-card); display: flex; align-items: center; justify-content: space-between;">
+                  <div style="display: flex; align-items: center; gap: 8px; cursor: pointer;" @click="batchMode = !batchMode; autoGenMode = false">
+                    <label class="switch-ios switch-sm" style="pointer-events: none;">
+                      <input type="checkbox" :checked="batchMode">
+                      <span class="slider-ios round"></span>
+                    </label>
+                    <span style="font-size: 13px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 4px;">
+                      <i class="fa-solid fa-bolt" style="color: var(--text-main);"></i> 狂暴模式
+                    </span>
+                    <input v-if="batchMode" type="number" v-model.number="batchCount" min="2" max="5" title="批量数量" style="width: 44px; height: 24px; padding: 0 4px; font-size: 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-input); color: var(--text-main); text-align: center; outline: none; margin-left: 4px;" @click.stop @input="batchCount = Math.min(Math.max(batchCount || 2, 2), 5)">
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 8px; cursor: pointer;" @click="autoGenMode = !autoGenMode; batchMode = false">
+                    <label class="switch-ios switch-sm" style="pointer-events: none;">
+                      <input type="checkbox" :checked="autoGenMode">
+                      <span class="slider-ios round"></span>
+                    </label>
+                    <span style="font-size: 13px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 4px;">
+                      <i class="fa-solid fa-rotate" style="color: var(--text-main);"></i> 连续生成
+                    </span>
+                  </div>
+                </div>
+
+                <div v-if="batchMode" style="font-size: 11px; color: var(--text-muted); margin-top: 6px; text-align: center;">
+                  点击生成后将一次性狂暴生成 <strong>{{ batchCount }}</strong> 张图片（上限为 5 张）
+                </div>
+                <div v-if="autoGenMode" style="font-size: 11px; color: var(--text-muted); margin-top: 6px; text-align: center;">
+                  点击生成后将持续生成，再次点击停止
+                </div>
+
+                <!-- 配置管理 -->
+                <div style="margin-top: 16px;">
+                  <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+                    <i class="fa-solid fa-download" style="color: var(--text-dim); font-size: 14px;"></i>
+                    <span style="font-size: 13px; font-weight: 600; color: var(--text-dim);">配置管理</span>
+                  </div>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <button @click="exportConfig" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-weight: 600; font-size: 13px; padding: 10px 0; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;">
+                      <i class="fa-solid fa-file-export"></i> 导出
+                    </button>
+                    <button @click="$refs.configImportInput.click()" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-main); font-weight: 600; font-size: 13px; padding: 10px 0; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s;">
+                      <i class="fa-solid fa-file-import"></i> 导入
+                    </button>
+                    <input type="file" ref="configImportInput" @change="importConfig" accept=".json" class="d-none">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 生成动作栏 -->
+            <div class="generation-bar">
+              <div v-if="autoGenRunning" style="font-size: 11px; text-align: center; color: var(--text-success); margin-bottom: 4px;">
+                <i class="fa-solid fa-spinner fa-spin"></i> 连续生成中... <span v-if="genCounter > 0" class="badge-gen-count">{{ genCounter }} 张</span>
+              </div>
+              <div v-else-if="batchMode" style="font-size: 11px; text-align: center; color: var(--text-muted); margin-bottom: 4px;">
+                批量生成 {{ batchCount }} 张
+              </div>
+              <div v-else-if="autoGenMode && !autoGenRunning" style="font-size: 11px; text-align: center; color: var(--text-muted); margin-bottom: 4px;">
+                点击开始，再次点击停止
+              </div>
+              <button 
+                class="btn-generate" 
+                :disabled="generating || !drawParams.prompt" 
+                @click="generateImage"
+                :style="autoGenRunning ? 'background: #ef4444;' : ''"
+              >
+                <span class="gen-left">
+                  <span v-if="autoGenRunning"><i class="fa-solid fa-stop"></i> 停止</span>
+                  <span v-else>剩余 {{ pointsDisplay }}</span>
+                </span>
+                <span class="gen-center">
+                  <span v-if="autoGenRunning">停止连续 ({{ genCounter }} 张)</span>
+                  <span v-else-if="generating"><i class="fa-solid fa-spinner fa-spin"></i> 生成中...</span>
+                  <span v-else-if="autoGenMode">连续创作</span>
+                  <span v-else-if="batchMode">批量创作</span>
+                  <span v-else>开始魔法创作</span>
+                </span>
+                <span class="gen-right">
+                  <span v-if="!autoGenRunning">
+                    消耗 <strong v-if="!batchMode">{{ estimatedCost }}</strong><strong v-else>{{ estimatedCost * batchCount }}</strong> 点
+                  </span>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 右侧：大图展示区域 -->
+          <section class="viewer-panel">
+            <div class="viewer-container">
+              <!-- 未生成时的占位符：新手引导 -->
+              <div v-if="!currentImage && !generating" class="viewer-placeholder">
+                <div class="placeholder-icon"><i class="fa-solid fa-palette"></i></div>
+                <h2>还没有作品，三步做出第一张图</h2>
+                <p class="placeholder-sub">不用记参数，跟着走一遍就会了</p>
+
+                <div class="ob-steps">
+                  <div class="ob-step">
+                    <div class="ob-num">1</div>
+                    <div class="ob-body">
+                      <h4>写下提示词</h4>
+                      <p>在左侧「提示词」框里描述想要的画面，英文标签用逗号隔开，例如
+                        <code>1girl, silver hair, night, city lights</code></p>
+                    </div>
+                  </div>
+                  <div class="ob-step">
+                    <div class="ob-num">2</div>
+                    <div class="ob-body">
+                      <h4>参数可以不动</h4>
+                      <p>尺寸 / 步数 / 采样器都在下方「基础参数设定」里；保持默认也能出好图，想换风格再展开调。</p>
+                    </div>
+                  </div>
+                  <div class="ob-step">
+                    <div class="ob-num">3</div>
+                    <div class="ob-body">
+                      <h4>点「开始魔法创作」</h4>
+                      <p>底部那个黑色按钮。出图后点右上角下载；作品也会自动存进「生成历史」。</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ob-or"><span>或者，直接复用一张现成的图</span></div>
+
+                <div class="ob-tip">
+                  <div class="ob-tip-icon"><i class="fa-solid fa-hand-pointer"></i></div>
+                  <div class="ob-tip-body">
+                    <h4>把图片拖到左侧提示词框，或按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴</h4>
+                    <p>会弹出「你想对这张图片做什么？」——一键图生图 / 氛围转移 / 角色参考，
+                       或者把原图的提示词与生成参数整套导入下来（只有官网下载的原始 PNG 才带参数）。</p>
+                    <div class="ob-tip-actions">
+                      <button class="ob-btn" @click="currentTab = 'metadata'">
+                        <i class="fa-solid fa-magnifying-glass-chart"></i> 先看看图片里藏了什么参数
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 生成中 Loading 状态：互动小游戏 -->
+              <div v-if="generating" class="generation-loading-spinner interactive-mode" @mousedown.prevent="hitNini">
+                <div class="nini-game-area" :class="{ 'is-hit': niniIsHit }">
+                  <div class="nini-character">
+                    <div class="nini-ear left"></div>
+                    <div class="nini-ear right"></div>
+                    <div class="nini-body">
+                      <div class="nini-eye left"><div class="nini-pupil"></div></div>
+                      <div class="nini-eye right"><div class="nini-pupil"></div></div>
+                      <div class="nini-blush left"></div>
+                      <div class="nini-blush right"></div>
+                      <div class="nini-mouth"></div>
+                    </div>
+                  </div>
+                  <div class="nini-hit-combo" v-show="niniHits > 0">Combo x{{ niniHits }}!</div>
+                  <span class="loading-label"><i class="fa-solid fa-sparkles"></i> 妮妮正在绝赞作画中... (尽情催更)</span>
+                </div>
+                <div class="loading-progress-tips">{{ loadingTip }}</div>
+                
+                <!-- 满天飞飘字层 -->
+                <transition-group name="particle-fade" tag="div" class="hit-particles-container">
+                  <div 
+                    v-for="particle in hitParticles" 
+                    :key="particle.id"
+                    class="hit-particle"
+                    :style="{ left: particle.x + 'px', top: particle.y + 'px', color: particle.color, transform: 'rotate(' + particle.angle + 'deg)' }"
+                  >
+                    {{ particle.text }}
+                  </div>
+                </transition-group>
+              </div>
+
+              <!-- 生成结果 -->
+              <div v-if="currentImage && !generating" class="viewer-result">
+                <div class="result-image-wrapper">
+                  <img :src="currentImage" alt="NovelAI Generated Result" @click="openZoomPreview">
+                  <div class="result-image-actions">
+                    <button class="btn btn-circle" @click="openZoomPreview" title="全屏预览">
+                      <i class="fa-solid fa-maximize"></i>
+                    </button>
+                    <button class="btn btn-circle" @click="downloadImage" title="保存本地">
+                      <i class="fa-solid fa-download"></i>
+                    </button>
+                    <button class="btn btn-circle" @click="copyParameters" title="复制参数">
+                      <i class="fa-solid fa-copy"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Banana 极简绘图界面 -->
+        <div v-show="currentTab === 'banana'" class="tab-content draw-tab-layout">
+          <!-- 左侧极简控制面板 -->
+          <section class="banana-control-panel">
+            <div class="panel-section">
+              <div class="panel-section-header">
+                <h2><i class="fa-solid fa-cube"></i> Banana AI</h2>
+              </div>
+              
+              <div class="panel-section-body" style="margin-top: 24px;">
+                <!-- 正向提示词 -->
+                <div class="form-group">
+                  <label style="font-size: 14px; font-weight: 600; color: var(--text-main); margin-bottom: 8px;">画面灵感 (Prompt)</label>
+                  <div class="textarea-container banana-textarea-container">
+                    <textarea 
+                      v-model="bananaParams.prompt" 
+                      placeholder="在此输入您想看到的画面内容，越详细越好..."
+                      rows="6"
+                      spellcheck="false"
+                      style="font-size: 14px;"
+                    ></textarea>
+                    <div class="textarea-actions" style="background: transparent; border-top: none; justify-content: flex-end;">
+                      <button class="btn btn-text btn-sm" @click="bananaParams.prompt = ''" title="清空" v-if="bananaParams.prompt">
+                        <i class="fa-solid fa-eraser"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 负面提示词 (精简版) -->
+                <div class="form-group" style="margin-top: 16px;">
+                  <label style="font-size: 13px; font-weight: 500; color: var(--text-dim); margin-bottom: 6px;">反向规避 (Negative)</label>
+                  <input type="text" v-model="bananaParams.negative" placeholder="不想出现在画面的元素..." class="banana-input" />
+                </div>
+
+                <!-- 生成分辨率 -->
+                <div class="form-group" style="margin-top: 16px;">
+                  <label style="font-size: 13px; font-weight: 500; color: var(--text-dim); margin-bottom: 6px;">生成分辨率 (Resolution)</label>
+                  <select v-model="bananaParams.size" class="banana-select">
+                    <option value="1024x1024">1024x1024 (标准高清 - {{ tips.banana_standard }})</option>
+                    <option value="2048x2048">2048x2048 (4K旗舰 - {{ tips.banana_hd }})</option>
+                  </select>
+                </div>
+
+                <!-- 画幅比例 -->
+                <div class="form-group" style="margin-top: 16px;">
+                  <label style="font-size: 13px; font-weight: 500; color: var(--text-dim); margin-bottom: 12px;">画幅比例 (Aspect Ratio)</label>
+                  <div class="banana-ratio-selector">
+                    <button :class="{ active: bananaParams.aspectRatio === '1:1' }" @click="bananaParams.aspectRatio = '1:1'">
+                      <div class="ratio-icon ratio-1-1"></div>
+                      <span>1:1</span>
+                    </button>
+                    <button :class="{ active: bananaParams.aspectRatio === '16:9' }" @click="bananaParams.aspectRatio = '16:9'">
+                      <div class="ratio-icon ratio-16-9"></div>
+                      <span>16:9</span>
+                    </button>
+                    <button :class="{ active: bananaParams.aspectRatio === '9:16' }" @click="bananaParams.aspectRatio = '9:16'">
+                      <div class="ratio-icon ratio-9-16"></div>
+                      <span>9:16</span>
+                    </button>
+                    <button :class="{ active: bananaParams.aspectRatio === '4:3' }" @click="bananaParams.aspectRatio = '4:3'">
+                      <div class="ratio-icon ratio-4-3"></div>
+                      <span>4:3</span>
+                    </button>
+                    <button :class="{ active: bananaParams.aspectRatio === '3:4' }" @click="bananaParams.aspectRatio = '3:4'">
+                      <div class="ratio-icon ratio-3-4"></div>
+                      <span>3:4</span>
+                    </button>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            <div class="generation-bar">
+              <button 
+                class="btn-generate" 
+                :disabled="bananaGenerating || !bananaParams.prompt" 
+                @click="generateBanana"
+              >
+                <span class="gen-left">
+                  剩余 {{ pointsDisplay }}
+                </span>
+                <span class="gen-center">
+                  <span v-if="bananaGenerating"><i class="fa-solid fa-spinner fa-spin"></i> 构思中...</span>
+                  <span v-else>一键出图</span>
+                </span>
+                <span class="gen-right">
+                  消耗 <strong>{{ bananaCostBasedOnSize }}</strong> 次
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 右侧：大图展示区域 -->
+          <section class="viewer-panel">
+            <div class="viewer-container">
+              <!-- 未生成时的占位符 -->
+              <div v-if="!bananaImage && !bananaGenerating" class="viewer-placeholder">
+                <div class="placeholder-icon"><i class="fa-solid fa-cube"></i></div>
+                <h2>等待灵感涌现...</h2>
+                <p>输入画面内容，探索无尽的创意可能</p>
+              </div>
+
+              <!-- 生成中 Loading 状态 -->
+              <div v-if="bananaGenerating" class="generation-loading-spinner interactive-mode" @mousedown.prevent="hitNini">
+                <div class="nini-game-area" :class="{ 'is-hit': niniIsHit }">
+                  <div class="nini-character">
+                    <div class="nini-ear left"></div>
+                    <div class="nini-ear right"></div>
+                    <div class="nini-body">
+                      <div class="nini-eye left"><div class="nini-pupil"></div></div>
+                      <div class="nini-eye right"><div class="nini-pupil"></div></div>
+                      <div class="nini-blush left"></div>
+                      <div class="nini-blush right"></div>
+                      <div class="nini-mouth"></div>
+                    </div>
+                  </div>
+                  <div class="nini-hit-combo" v-show="niniHits > 0">Combo x{{ niniHits }}!</div>
+                  <span class="loading-label"><i class="fa-solid fa-sparkles"></i> 妮妮正在绝赞作画中... (尽情催更)</span>
+                </div>
+                <div class="loading-progress-tips">{{ loadingTip }}</div>
+                
+                <!-- 满天飞飘字层 -->
+                <transition-group name="particle-fade" tag="div" class="hit-particles-container">
+                  <div 
+                    v-for="particle in hitParticles" 
+                    :key="particle.id"
+                    class="hit-particle"
+                    :style="{ left: particle.x + 'px', top: particle.y + 'px', color: particle.color, transform: 'rotate(' + particle.angle + 'deg)' }"
+                  >
+                    {{ particle.text }}
+                  </div>
+                </transition-group>
+              </div>
+
+              <!-- 生成结果 -->
+              <div v-if="bananaImage && !bananaGenerating" class="viewer-result">
+                <div class="result-image-wrapper">
+                  <img :src="bananaImage" alt="Banana Generated Result" @click="openZoomPreview(bananaImage)">
+                  <div class="result-image-actions">
+                    <button class="btn btn-circle" @click="openZoomPreview(bananaImage)" title="全屏预览">
+                      <i class="fa-solid fa-maximize"></i>
+                    </button>
+                    <button class="btn btn-circle" @click="downloadBananaImage" title="保存本地">
+                      <i class="fa-solid fa-download"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 画师库页 -->
+        <div v-show="currentTab === 'artists'" class="tab-content artists-tab-layout">
+          <div class="tab-header-section">
+            <h2><i class="fa-solid fa-palette"></i> 736 位特选二次元画师艺术库</h2>
+            <p>点击画师名字可一键将其艺术特征（Prompt 签名）追加至您当前的生图正向提示词中。</p>
+            <div class="search-filter-bar">
+              <input type="text" v-model="artistSearchQuery" placeholder="搜索画师名称（支持中英文）..." class="search-input">
+              <div class="filter-categories">
+                <button 
+                  v-for="cat in artistCategories" 
+                  :key="cat" 
+                  class="btn btn-sm"
+                  :class="selectedArtistCategory === cat ? 'btn-primary' : 'btn-outline'"
+                  @click="selectedArtistCategory = cat"
+                >
+                  {{ cat }}
+                </button>
+              </div>
+            </div>
+          </div>
+          
+          <div class="artists-grid-container">
+            <div 
+              v-for="artist in filteredArtists" 
+              :key="artist.name" 
+              class="artist-tag-card"
+              @click="addArtistPrompt(artist)"
+            >
+              <div class="artist-img-wrapper">
+                <img loading="lazy" :src="'/data/artists-images/' + artist.name + '/' + artist.name + '-原图.jpg'" :alt="artist.name" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'100\' height=\'100\'><rect width=\'100\' height=\'100\' fill=\'%23ccc\'/><text x=\'50%\' y=\'50%\' font-size=\'12\' dominant-baseline=\'middle\' text-anchor=\'middle\' fill=\'%23666\'>暂无图片</text></svg>'">
+              </div>
+              <div class="artist-card-body">
+                <div class="artist-name-cn">{{ artist.nameCn || artist.name }}</div>
+                <div class="artist-category">{{ artist.category || '特选' }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 角色提示词页 -->
+        <div v-show="currentTab === 'characters'" class="tab-content characters-tab-layout">
+          <div class="tab-header-section">
+            <h2><i class="fa-solid fa-face-smile-wink"></i> 热门二次元游戏角色词典</h2>
+            <p>快速选择不同游戏的人气角色，一键在提示词中填充该人物的所有标志性着装和外观特征。</p>
+            <div class="filter-categories mb-3">
+              <button 
+                v-for="game in gameCategories" 
+                :key="game" 
+                class="btn btn-sm"
+                :class="selectedGame === game ? 'btn-primary' : 'btn-outline'"
+                @click="selectedGame = game"
+              >
+                {{ game }}
+              </button>
+            </div>
+            <div class="search-filter-bar">
+              <input type="text" v-model="characterSearchQuery" placeholder="搜索角色名称..." class="search-input">
+            </div>
+          </div>
+
+          <div class="characters-grid">
+            <div 
+              v-for="char in filteredCharacters" 
+              :key="char.name" 
+              class="character-card"
+              @click="addCharacterPrompt(char)"
+              :title="char.tags"
+            >
+              <div class="character-img-wrapper">
+                <img loading="lazy" :src="char.image" :alt="char.name" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'100\' height=\'100\'><rect width=\'100\' height=\'100\' fill=\'%23ccc\'/><text x=\'50%\' y=\'50%\' font-size=\'12\' dominant-baseline=\'middle\' text-anchor=\'middle\' fill=\'%23666\'>暂无图片</text></svg>'">
+              </div>
+              <div class="character-card-body">
+                <div class="char-name-cn">{{ char.name }}</div>
+                <div class="char-name-en">{{ char.englishName }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 元数据解析页 -->
+        <div v-show="currentTab === 'metadata'" class="tab-content metadata-tab-layout">
+          <div class="tab-header-section">
+            <h2><i class="fa-solid fa-magnifying-glass-chart"></i> PNG 图像元数据提取 &amp; 隐藏隐写参数解析</h2>
+            <p>NovelAI 官网导出的原始 PNG 里藏着完整的生成配置（Prompt、Seed、Sampler 等）。拖进来就能全部还原，也能一键导回创作台。</p>
+          </div>
+
+          <div class="meta-layout">
+            <!-- ── 左：落区 + 解析结果 ── -->
+            <div class="meta-main">
+              <div
+                class="metadata-dropzone"
+                :class="{ active: uiState.dragOver, 'is-busy': uiState.parsingMetadata }"
+                @dragover.prevent="uiState.dragOver = true"
+                @dragleave.prevent="uiState.dragOver = false"
+                @drop.prevent="handleMetadataDrop"
+                @click="triggerUpload('metadataUpload')"
+              >
+                <i class="fa-solid" :class="uiState.parsingMetadata ? 'fa-spinner fa-spin' : 'fa-file-image'"></i>
+                <h3>{{ uiState.parsingMetadata ? '正在解析图片隐藏字段…' : '拖入或点击选择原始 PNG' }}</h3>
+                <p>支持 PNG tEXt / iTXt 文本块解析，以及 Alpha 通道的 Stealth LSB 像素隐写解密</p>
+                <input type="file" id="metadataUpload" @change="handleMetadataUpload" accept="image/*" class="d-none">
+              </div>
+
+              <!-- 解析失败 -->
+              <div v-if="parsedMetadata && parsedMetadata.code !== 0" class="meta-error-box">
+                <i class="fa-solid fa-circle-xmark"></i>
+                <div>
+                  <strong>没能提取到参数</strong>
+                  <p>{{ parsedMetadata.message }}</p>
+                </div>
+              </div>
+
+              <!-- 解析结果 -->
+              <div v-else-if="parsedMetadata" class="parsed-result-container">
+                <div class="parsed-details-card">
+                  <div class="parsed-card-header">
+                    <h3><i class="fa-solid fa-circle-check text-success"></i> 成功提取出 NovelAI 魔法配方</h3>
+                    <button class="btn btn-primary" @click="applyParsedMetadata">
+                      <i class="fa-solid fa-arrows-down-to-people"></i> 导入到创作台
+                    </button>
+                  </div>
+
+                  <div class="parsed-body">
+                    <div class="metadata-img-preview">
+                      <img v-if="metadataPreviewUrl" :src="metadataPreviewUrl" alt="Parsed Image Preview">
+                      <div v-else class="meta-noimg"><i class="fa-regular fa-image"></i></div>
+                      <div class="meta-method-badge">
+                        {{ parsedMetadata.data.extraction_method === 'stealth_pngcomp' ? 'Stealth LSB (隐写术)' : 'tEXt Chunk (元数据)' }}
+                      </div>
+                    </div>
+
+                    <div class="metadata-info-list">
+                      <div class="meta-row-long">
+                        <strong>正向提示词 (Prompt)</strong>
+                        <div class="code-box">{{ parsedMetadata.data.prompt || '（这张图没有提示词字段）' }}</div>
+                      </div>
+
+                      <div class="meta-row-long" v-if="parsedMetadata.data.negative_prompt">
+                        <strong>负面提示词 (Undesired Content)</strong>
+                        <div class="code-box">{{ parsedMetadata.data.negative_prompt }}</div>
+                      </div>
+
+                      <div class="meta-row-long" v-if="parsedCharacters.length">
+                        <strong>角色参考 ({{ parsedCharacters.length }})</strong>
+                        <div class="meta-char-list">
+                          <div class="meta-char-item" v-for="(ch, i) in parsedCharacters" :key="i">
+                            <span class="mc-idx">{{ String.fromCharCode(65 + i) }}</span>
+                            <span class="mc-txt">{{ ch.prompt || '（空）' }}</span>
+                            <span class="mc-pos" v-if="ch.x !== undefined">
+                              x {{ Number(ch.x).toFixed(2) }} · y {{ Number(ch.y).toFixed(2) }}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="meta-row-long">
+                        <strong>生成设置 (Settings)</strong>
+                        <div class="meta-grid">
+                          <div class="meta-col"><strong>生成模型</strong><span>{{ parsedMetadata.data.model || 'Unknown' }}</span></div>
+                          <div class="meta-col"><strong>分辨率</strong><span>{{ parsedMetadata.data.width }} × {{ parsedMetadata.data.height }}</span></div>
+                          <div class="meta-col"><strong>步数 Steps</strong><span>{{ parsedMetadata.data.steps || '—' }}</span></div>
+                          <div class="meta-col"><strong>提示词引导 Scale</strong><span>{{ parsedMetadata.data.scale || '—' }}</span></div>
+                          <div class="meta-col"><strong>引导重缩放</strong><span>{{ parsedSettings.cfg_rescale }}</span></div>
+                          <div class="meta-col"><strong>采样方法</strong><span>{{ parsedMetadata.data.sampler || '—' }}</span></div>
+                          <div class="meta-col"><strong>噪声计划</strong><span>{{ parsedMetadata.data.noise_schedule || '—' }}</span></div>
+                          <div class="meta-col"><strong>随机种子 Seed</strong><span>{{ parsedMetadata.data.seed === null || parsedMetadata.data.seed === undefined ? '—' : parsedMetadata.data.seed }}</span></div>
+                          <div class="meta-col"><strong>SMEA</strong><span>{{ parsedSettings.sm ? '开启' : '关闭' }}</span></div>
+                          <div class="meta-col"><strong>Variety+</strong><span>{{ parsedSettings.variety_plus ? '开启' : '关闭' }}</span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ── 右：本地解析记录（只存客户本机浏览器）── -->
+            <aside class="meta-side">
+              <div class="meta-side-head">
+                <h3><i class="fa-solid fa-clock-rotate-left"></i> 本地解析记录</h3>
+                <span class="meta-side-count" v-if="metadataRecords.length">{{ metadataRecords.length }}</span>
+                <button class="meta-clear-btn" v-if="metadataRecords.length" @click="clearMetadataRecords" title="清空本机全部解析记录">
+                  <i class="fa-regular fa-trash-can"></i> 清空
+                </button>
+              </div>
+              <p class="meta-side-note">
+                <i class="fa-solid fa-shield-halved"></i>
+                记录只写进你这台设备的浏览器，服务器不留存也不上传；换电脑或清缓存就没了。
+              </p>
+
+              <div v-if="!metadataRecords.length" class="meta-side-empty">
+                <i class="fa-regular fa-folder-open"></i>
+                <p>还没有记录</p>
+                <span>拖一张 PNG 进来，解析完会自动留一条</span>
+              </div>
+
+              <div v-else class="meta-rec-list">
+                <div
+                  v-for="rec in metadataRecords"
+                  :key="rec.id"
+                  class="meta-rec-item"
+                  :class="{ active: activeMetaRecordId === rec.id }"
+                  @click="viewMetadataRecord(rec)"
+                  title="点击回看这次的解析结果"
+                >
+                  <div class="meta-rec-thumb">
+                    <img v-if="rec.thumb" :src="rec.thumb" alt="">
+                    <i v-else class="fa-regular fa-image"></i>
+                  </div>
+                  <div class="meta-rec-body">
+                    <div class="meta-rec-top">
+                      <span class="meta-rec-time">{{ formatMetaTime(rec.timestamp) }}</span>
+                      <span class="meta-rec-method">{{ rec.extractionMethod === 'stealth_pngcomp' ? '隐写' : 'tEXt' }}</span>
+                    </div>
+                    <div class="meta-rec-prompt">{{ rec.data.prompt || '（这张图没有提示词）' }}</div>
+                    <div class="meta-rec-tags">
+                      <span v-if="rec.data.seed !== null && rec.data.seed !== undefined">Seed {{ rec.data.seed }}</span>
+                      <span v-if="(rec.data.characters || []).length">角色 {{ rec.data.characters.length }}</span>
+                      <span v-if="rec.data.model">{{ getModelLabel(rec.data.model) }}</span>
+                    </div>
+                  </div>
+                  <button class="meta-rec-del" @click.stop="deleteMetadataRecord(rec)" title="删除这条记录">
+                    <i class="fa-regular fa-trash-can"></i>
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- 历史记录页 -->
+        <div v-show="currentTab === 'history'" class="tab-content history-tab-layout">
+          <div class="history-header-box">
+            <div class="history-header-title">
+              <h2><i class="fa-solid fa-history"></i> 本地绘画成果历史库 <span class="history-badge">本地缓存版</span></h2>
+              <div class="history-header-actions">
+                <button class="btn btn-primary" @click="exportAllHistoryZip" :disabled="historyRecords.length === 0 || exporting">
+                  <i class="fa-solid fa-file-zipper"></i> 导出全部（zip）
+                </button>
+                <button class="btn btn-secondary" @click="downloadAllHistoryFiles" :disabled="historyRecords.length === 0">
+                  <i class="fa-solid fa-download"></i> 逐张下载
+                </button>
+                <button class="btn btn-danger-ghost" @click="clearAllHistory" :disabled="historyRecords.length === 0">
+                  <i class="fa-solid fa-trash-can"></i> 一键清空
+                </button>
+              </div>
+            </div>
+            <p class="history-note"><i class="fa-solid fa-circle-exclamation"></i> 记录只存在当前浏览器，清缓存即全部丢失；服务器出图 60 秒后删除，请及时下载或开启自动保存。</p>
+
+            <!-- 自动保存 / 自动下载：紧凑工具栏 -->
+            <div class="history-toolbar">
+              <div class="ht-left">
+                <button class="ht-btn" :class="{ on: autoSaveEnabled }" @click="toggleAutoSave" :disabled="!autoSaveSupported">
+                  <i class="fa-solid fa-folder-open"></i>
+                  <span>{{ autoSaveEnabled ? '自动保存到文件夹' : '开启自动保存' }}</span>
+                </button>
+                <span class="ht-path" v-if="autoSaveEnabled" :title="autoSaveDirName">{{ autoSaveDirName || '（未选择）' }}</span>
+                <button class="ht-btn mini" v-if="autoSaveEnabled" @click="pickAutoSaveDir">更换</button>
+                <label class="ht-check" title="出图后自动下载到浏览器「下载」文件夹，不依赖 https">
+                  <input type="checkbox" :checked="autoDownloadEnabled" @change="toggleAutoDownload">
+                  <span>出图后自动下载</span>
+                </label>
+                <button class="ht-btn mini" v-if="autoSaveEnabled" @click="exportHistoryToDir" :disabled="historyRecords.length === 0 || exporting">
+                  历史写入文件夹
+                </button>
+                <span class="ht-state" v-if="autoSaveEnabled">{{ autoSaveStateText }}</span>
+              </div>
+              <div class="ht-progress" v-if="exporting">
+                <span class="ht-progress-bar" :style="{ width: exportProgress + '%' }"></span>
+                <span class="ht-progress-text">导出中 {{ exportProgress }}%</span>
+              </div>
+            </div>
+            <p class="ht-hint" v-if="autoSaveBlockReason === 'insecure'">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>当前为 http 访问，浏览器不允许网页写入指定文件夹（需 https）。可勾选上面的「出图后自动下载」，或用「导出全部（zip）」。</span>
+            </p>
+            <p class="ht-hint" v-else-if="autoSaveBlockReason === 'browser'">
+              <i class="fa-solid fa-circle-info"></i>
+              <span>当前浏览器不支持直接写入文件夹，请用电脑版 Chrome / Edge；或勾选上面的「出图后自动下载」。</span>
+            </p>
+            <p class="ht-hint" v-else-if="autoSaveState === 'need-reauth'">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>文件夹授权已过期，点「自动保存到文件夹」重新确认一次即可。</span>
+            </p>
+            <p class="ht-hint" v-else-if="autoSaveState === 'error'">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>上次写入失败：{{ autoSaveErrorText }}（不影响出图）</span>
+            </p>
+          </div>
+
+          <div v-if="historyRecords.length === 0" class="history-empty">
+            <i class="fa-solid fa-box-open"></i>
+            <h3>暂无本地生成记录</h3>
+            <p>在这里创作出您的第一张艺术作品吧！</p>
+          </div>
+
+          <div v-else class="history-gallery">
+            <div 
+              v-for="record in historyRecords" 
+              :key="record.id" 
+              class="history-card"
+            >
+              <div class="history-card-img" @click="viewHistoryZoom(record)">
+                <img :src="record.image && record.image.startsWith('data:') ? record.image : 'data:image/png;base64,' + record.image" alt="Generated Image" loading="lazy">
+                <div class="history-card-hover-actions">
+                  <span class="btn-hover-action-item" @click.stop="applyHistoryRecord(record)" title="重新生图"><i class="fa-solid fa-paint-brush"></i></span>
+                  <span class="btn-hover-action-item" @click.stop="downloadHistoryFile(record)" title="下载大图"><i class="fa-solid fa-download"></i></span>
+                  <span class="btn-hover-action-item text-danger" @click.stop="deleteHistoryRecord(record)" title="彻底删除"><i class="fa-solid fa-trash"></i></span>
+                </div>
+              </div>
+              <div class="history-card-info">
+                <p class="history-card-prompt">{{ record.prompt }}</p>
+                <div class="history-card-footer">
+                  <span class="history-time">{{ record.timestamp }}</span>
+                  <span class="history-model">{{ getModelLabel(record.model) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- 全局灯箱（Zoom Modal） -->
+    <div v-if="zoomImageUrl" class="zoom-modal" @click="zoomImageUrl = null">
+      <div class="zoom-modal-content" @click.stopPropagation>
+        <img :src="zoomImageUrl" alt="Zoomed Preview">
+        <button class="zoom-close" @click="zoomImageUrl = null"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+
+    <!-- 风格预设浮窗 (Style Modal) -->
+    <div v-if="uiState.showStyleModal" class="style-modal-overlay" @click="uiState.showStyleModal = false">
+      <div class="style-modal-container" @click.stopPropagation>
+        <div class="style-modal-header">
+          <h3><i class="fa-solid fa-wand-magic"></i> 风格预设库</h3>
+          <button class="style-modal-close" @click="uiState.showStyleModal = false"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="style-modal-body">
+          <div class="style-modal-gallery">
+            <div 
+              v-for="preset in stylePresets" 
+              :key="preset.title" 
+              class="preset-card"
+              @click="applyStylePresetFromModal(preset)"
+            >
+              <div class="preset-img-wrapper">
+                <img loading="lazy" :src="preset.image" alt="Preset Preview Image" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'100\' height=\'100\'><rect width=\'100\' height=\'100\' fill=\'%23ccc\'/><text x=\'50%\' y=\'50%\' font-size=\'12\' dominant-baseline=\'middle\' text-anchor=\'middle\' fill=\'%23666\'>暂无缩略图</text></svg>'">
+                <div class="preset-overlay-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> 融合画风</div>
+              </div>
+              <div class="preset-details">
+                <h4>{{ preset.title }}</h4>
+                <div class="preset-meta-tags">
+                  <span class="tag-model">{{ preset.modelName }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  <!-- ══════════════════════════════════════════════════════════
+       「你想对这张图片做什么」图片意图选择窗（对齐 NovelAI 官网）
+       拖入图片 / Ctrl+V 粘贴 后自动弹出
+       ══════════════════════════════════════════════════════════ -->
+  <div v-if="imageIntent.visible" class="imgintent-overlay" @click.self="closeImageIntent">
+    <div class="imgintent-modal">
+      <button class="imgintent-close" @click="closeImageIntent" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+      <h3 class="imgintent-title">你想对这张图片做什么？</h3>
+
+      <div class="imgintent-preview">
+        <img v-if="imageIntent.dataUrl" :src="imageIntent.dataUrl" alt="图片预览">
+        <i v-else class="fa-solid fa-spinner fa-spin"></i>
+      </div>
+
+      <div class="imgintent-actions">
+        <button class="imgintent-btn" @click="pickImageIntent('img2img')">
+          <i class="fa-solid fa-copy"></i>
+          <span class="ib-label">Image2Image</span>
+          <span class="ib-sub">图生图</span>
+        </button>
+        <button class="imgintent-btn"
+                :class="{ 'is-disabled': isV5 }"
+                :disabled="isV5"
+                :title="isV5 ? 'Nai 5 官方尚未开放氛围转移，请先切换到 Nai 4.5 及以下' : '把这张图的氛围、光影迁移到新作品'"
+                @click="pickImageIntent('vibe')">
+          <i class="fa-solid fa-palette"></i>
+          <span class="ib-label">Vibe Transfer</span>
+          <span class="ib-sub">氛围转移</span>
+        </button>
+        <button class="imgintent-btn"
+                :class="{ 'is-disabled': isV5 }"
+                :disabled="isV5"
+                :title="isV5 ? 'Nai 5 官方尚未开放角色参考，请先切换到 Nai 4.5 及以下' : '按这张图锁定角色 / 画风'"
+                @click="pickImageIntent('precise')">
+          <i class="fa-solid fa-bullseye"></i>
+          <span class="ib-label">Precise Reference</span>
+          <span class="ib-sub">角色参考</span>
+        </button>
+      </div>
+
+      <div class="imgintent-meta">
+        <div v-if="imageIntent.parsing" class="imgintent-state">
+          <i class="fa-solid fa-spinner fa-spin"></i> 正在解析图片隐藏字段…
+        </div>
+
+        <div v-else-if="!imageIntent.meta" class="imgintent-state is-muted">
+          <i class="fa-solid fa-circle-info"></i> 没有检测到可导入的 NovelAI 元数据
+          <div class="imgintent-state-sub">
+            {{ imageIntent.parseError || 'JPEG / 截图 / 转发图通常会抹除元数据，请使用官网下载的原始 PNG' }}
+          </div>
+        </div>
+
+        <template v-else>
+          <div class="imgintent-meta-head">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <div>
+              这张图片包含元数据！<br>
+              <span>要改为导入这些参数吗？</span>
+            </div>
+          </div>
+
+          <div class="imgintent-checks">
+            <label class="imgintent-check">
+              <input type="checkbox" v-model="imageIntent.checked.prompt">
+              <span>正向提示词 <em>Prompt</em></span>
+            </label>
+            <label class="imgintent-check">
+              <input type="checkbox" v-model="imageIntent.checked.uc">
+              <span>负面提示词 <em>Undesired Content</em></span>
+            </label>
+            <div class="imgintent-check-group">
+              <label class="imgintent-check">
+                <input type="checkbox" v-model="imageIntent.checked.characters">
+                <span>角色 <em>Characters</em></span>
+              </label>
+              <label class="imgintent-check is-sub">
+                <input type="checkbox" v-model="imageIntent.checked.append" :disabled="!imageIntent.checked.characters">
+                <span>附加到现有角色 <em>Append</em></span>
+              </label>
+            </div>
+            <label class="imgintent-check">
+              <input type="checkbox" v-model="imageIntent.checked.settings">
+              <span>生成设置 <em>Settings</em></span>
+            </label>
+            <label class="imgintent-check">
+              <input type="checkbox" v-model="imageIntent.checked.seed">
+              <span>随机种子 <em>Seed</em></span>
+            </label>
+          </div>
+
+          <div class="imgintent-foot">
+            <label class="imgintent-check is-clean">
+              <input type="checkbox" v-model="imageIntent.cleanImports">
+              <span>Clean Imports</span>
+              <i class="fa-regular fa-circle-question info-tooltip" @click.stop data-tooltip="勾选后，导入正向提示词时会自动剔除其中的质量/美学增益词（best quality、amazing quality、masterpiece、very aesthetic 等），避免与站内「质量预设」重复叠加。"></i>
+            </label>
+            <button class="imgintent-import" @click="applyImageIntentMetadata">
+              <i class="fa-solid fa-arrows-down-to-people"></i> 导入元数据
+            </button>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  </div>
+
+  <!-- App Business Logic -->
+  <script src="./app.js?v=20260916-0352"></script>
+
+  <!-- Global Tooltip Logic -->
+  <div id="global-tooltip-box"></div>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const tooltipBox = document.getElementById('global-tooltip-box');
+      
+      document.addEventListener('mouseover', (e) => {
+        if (e.target && e.target.classList && e.target.classList.contains('info-tooltip')) {
+          const text = e.target.getAttribute('data-tooltip');
+          if (!text) return;
+          
+          tooltipBox.innerText = text;
+          const rect = e.target.getBoundingClientRect();
+          
+          // Calculate initial center position above the icon
+          let left = rect.left + (rect.width / 2) - (tooltipBox.offsetWidth / 2);
+          let top = rect.top - tooltipBox.offsetHeight - 8;
+          
+          // Boundary checks
+          const padding = 10;
+          if (left < padding) left = padding; // Don't bleed left
+          if (left + tooltipBox.offsetWidth > window.innerWidth - padding) {
+            left = window.innerWidth - tooltipBox.offsetWidth - padding; // Don't bleed right
+          }
+          if (top < padding) { // If it bleeds top, show it below the icon
+            top = rect.bottom + 8;
+          }
+          
+          tooltipBox.style.left = left + 'px';
+          tooltipBox.style.top = top + 'px';
+          tooltipBox.classList.add('visible');
+        }
+      });
+
+      document.addEventListener('mouseout', (e) => {
+        if (e.target && e.target.classList && e.target.classList.contains('info-tooltip')) {
+          tooltipBox.classList.remove('visible');
+        }
+      });
+      
+      // Also hide on scroll to prevent detached floating tooltips
+      window.addEventListener('scroll', () => tooltipBox.classList.remove('visible'), true);
+    });
+  </script>
+</body>
+</html>
